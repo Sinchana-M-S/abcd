@@ -10,6 +10,9 @@ import nodemailer from 'nodemailer';
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
 
+// First frontend origin (for redirects when FRONTEND_URL is comma-separated)
+const getFrontendUrl = () => (process.env.FRONTEND_URL || 'http://localhost:3000').split(',')[0].trim();
+
 // Generate JWT token
 const generateToken = (userId, userType) => {
   return jwt.sign(
@@ -41,10 +44,10 @@ router.post('/customer/register', async (req, res) => {
       });
     }
 
-    // Generate email verification token
-    const verificationToken = crypto.randomBytes(32).toString('hex');
-    const verificationExpires = new Date();
-    verificationExpires.setHours(verificationExpires.getHours() + 24); // 24 hours
+    // When SMTP is not configured, auto-verify so customers can log in in development
+    const smtpConfigured = !!(process.env.SMTP_USER && process.env.SMTP_PASSWORD);
+    const verificationToken = smtpConfigured ? crypto.randomBytes(32).toString('hex') : null;
+    const verificationExpires = smtpConfigured ? (() => { const d = new Date(); d.setHours(d.getHours() + 24); return d; })() : null;
 
     // Create new customer
     const customer = new Customer({
@@ -52,21 +55,26 @@ router.post('/customer/register', async (req, res) => {
       lastName,
       email,
       password,
-      emailVerificationToken: verificationToken,
-      emailVerificationExpires: verificationExpires
+      emailVerificationToken: verificationToken || undefined,
+      emailVerificationExpires: verificationExpires || undefined,
+      emailVerified: !smtpConfigured, // auto-verify when no email sending
     });
 
     await customer.save();
 
-    // Send verification email
-    await sendVerificationEmail(email, verificationToken, firstName);
+    // Send verification email only when SMTP is configured
+    if (smtpConfigured) {
+      await sendVerificationEmail(email, verificationToken, firstName);
+    }
 
     // Generate token
     const token = generateToken(customer._id, 'customer');
 
     res.status(201).json({
       success: true,
-      message: 'Customer registered successfully. Please check your email to verify your account.',
+      message: smtpConfigured
+        ? 'Customer registered successfully. Please check your email to verify your account.'
+        : 'Customer registered successfully. You can log in now.',
       token,
       user: {
         id: customer._id,
@@ -117,8 +125,9 @@ router.post('/customer/login', async (req, res) => {
       });
     }
 
-    // Check email verification (required for login)
-    if (!customer.emailVerified && !customer.oauthProvider) {
+    // Check email verification (required for login when we send verification emails)
+    const smtpConfigured = !!(process.env.SMTP_USER && process.env.SMTP_PASSWORD);
+    if (smtpConfigured && !customer.emailVerified && !customer.oauthProvider) {
       return res.status(403).json({ 
         success: false, 
         message: 'Please verify your email before logging in. Check your inbox for the verification link.',
@@ -246,7 +255,7 @@ router.post('/email-login', async (req, res) => {
     await customer.save();
 
     // Send magic link email
-    const magicLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/auth/magic-link?token=${magicToken}`;
+    const magicLink = `${getFrontendUrl()}/auth/magic-link?token=${magicToken}`;
     
     const transporter = nodemailer.createTransport({
       host: process.env.SMTP_HOST || 'smtp.gmail.com',
@@ -442,12 +451,11 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
       const token = generateToken(user._id, 'customer');
 
       // Redirect to frontend with token
-      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+      const frontendUrl = getFrontendUrl();
       res.redirect(`${frontendUrl}/auth/callback?token=${token}&type=customer`);
     } catch (error) {
       console.error('OAuth callback error:', error);
-      const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-      res.redirect(`${frontendUrl}/login?error=oauth_failed`);
+      res.redirect(`${getFrontendUrl()}/login?error=oauth_failed`);
     }
   });
 } else {

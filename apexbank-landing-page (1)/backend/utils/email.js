@@ -17,7 +17,8 @@ const createTransporter = () => {
 export const sendVerificationEmail = async (email, token, firstName) => {
   try {
     const transporter = createTransporter();
-    const verificationUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/verify-email?token=${token}`;
+    const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:3000').split(',')[0].trim();
+    const verificationUrl = `${frontendUrl}/verify-email?token=${token}`;
     
     const mailOptions = {
       from: `"ApexBank" <${process.env.SMTP_USER}>`,
@@ -75,7 +76,8 @@ export const sendVerificationEmail = async (email, token, firstName) => {
 export const sendPasswordResetEmail = async (email, token, firstName) => {
   try {
     const transporter = createTransporter();
-    const resetUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/reset-password?token=${token}`;
+    const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:3000').split(',')[0].trim();
+    const resetUrl = `${frontendUrl}/reset-password?token=${token}`;
     
     const mailOptions = {
       from: `"ApexBank" <${process.env.SMTP_USER}>`,

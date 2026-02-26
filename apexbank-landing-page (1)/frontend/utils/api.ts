@@ -1,4 +1,5 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+// In dev, Vite runs on 3000/3001 and backend on 5000 — must point to backend. For production build served by backend, relative /api is fine.
+const API_URL = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? (window.location.port === '5000' ? '' : 'http://localhost:5000') : '') + '/api';
 
 export interface CustomerRegisterData {
   firstName: string;
@@ -127,11 +128,39 @@ export const removeUserName = () => {
   localStorage.removeItem('userName');
 };
 
-// Full logout (token + user type + name)
+// Store current user id (for KYC etc.)
+export const setUserId = (id: string) => {
+  localStorage.setItem('userId', id);
+};
+
+export const getUserId = (): string | null => {
+  return localStorage.getItem('userId');
+};
+
+export const removeUserId = () => {
+  localStorage.removeItem('userId');
+};
+
+// Store current user email (for KYC etc.)
+export const setUserEmail = (email: string) => {
+  localStorage.setItem('userEmail', email);
+};
+
+export const getUserEmail = (): string | null => {
+  return localStorage.getItem('userEmail');
+};
+
+export const removeUserEmail = () => {
+  localStorage.removeItem('userEmail');
+};
+
+// Full logout (token + user type + name + id + email)
 export const logout = () => {
   removeAuthToken();
   removeUserType();
   removeUserName();
+  removeUserId();
+  removeUserEmail();
 };
 
 // Resend verification email

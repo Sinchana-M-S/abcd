@@ -3,7 +3,7 @@ import os
 import flask
 from flask import Flask
 from flask_cors import CORS
-from flask import request, jsonify
+from flask import request, jsonify, redirect, url_for
 from flask import Blueprint
 from flask import render_template
 
@@ -37,12 +37,12 @@ def home():
 @app.route('/login')
 @app.route('/login.html')
 def login():
-    return render_template('login.html')
+    return redirect(url_for('dashboard'))
 
 @app.route('/signup')
 @app.route('/signup.html')
 def signup():
-    return render_template('signup.html')
+    return redirect(url_for('dashboard'))
 
 @app.route('/dashboard')
 @app.route('/dashboard.html')
@@ -87,12 +87,12 @@ def admin_dashboard():
 @app.route('/org-signup')
 @app.route('/org-signup.html')
 def org_signup():
-    return render_template('org_signup.html')
+    return redirect(url_for('org_dashboard'))
 
 @app.route('/org-login')
 @app.route('/org-login.html')
 def org_login():
-    return render_template('org_login.html')
+    return redirect(url_for('org_dashboard'))
 
 @app.route('/org-dashboard')
 @app.route('/org-dashboard.html')

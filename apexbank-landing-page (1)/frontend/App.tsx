@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   Shield,
   Lightning,
@@ -22,6 +22,8 @@ import {
   setAuthToken,
   setUserType,
   setUserName,
+  setUserId,
+  setUserEmail,
   getAuthToken,
   getUserType,
   getGoogleAuthUrl,
@@ -30,17 +32,749 @@ import {
   emailLogin,
   verifyMagicLink,
   getUserName,
+  getUserId,
+  getUserEmail,
   logout,
 } from "./utils/api";
-import PolicyGuardianDashboard from "./components/PolicyGuardianDashboard";
 import PolicyChangeView from "./components/PolicyChangeView";
+import TermsConditionsFlaggingView from "./components/TermsConditionsFlaggingView";
+import DigiWalletDashboard from "./components/DigiWalletDashboard";
 
-// Revenue Leakage (RetainAI) app URL - set VITE_FORECLOSURE_APP_URL in .env or default
+// Revenue Leakage (foreclosure/ RetainAI) – employee-only. Foreclosure runs on port 5002.
 const FORECLOSURE_APP_URL =
-  (import.meta as unknown as { env?: { VITE_FORECLOSURE_APP_URL?: string } }).env?.VITE_FORECLOSURE_APP_URL ||
-  "http://localhost:5000";
+  (import.meta as unknown as { env?: { VITE_FORECLOSURE_APP_URL?: string } })
+    .env?.VITE_FORECLOSURE_APP_URL || "http://localhost:5002/app";
 
-// --- Revenue Leakage View (standalone, not inside PolicyGuardian) ---
+// Agentic Shield (contract analysis) API base - set VITE_AGENTIC_SHIELD_URL in .env (e.g. http://localhost:8001)
+const AGENTIC_SHIELD_URL =
+  (import.meta as unknown as { env?: { VITE_AGENTIC_SHIELD_URL?: string } }).env
+    ?.VITE_AGENTIC_SHIELD_URL || "http://localhost:8001";
+
+// Shadow (shadow/) – customer-only. Set VITE_SHADOW_APP_URL in .env (e.g. http://localhost:5173 when Shadow client runs on Vite)
+const SHADOW_APP_URL =
+  (import.meta as unknown as { env?: { VITE_SHADOW_APP_URL?: string } }).env
+    ?.VITE_SHADOW_APP_URL || "http://localhost:5173";
+
+// KYC Verification (AegisKYC) – customer-only. AegisKYC runs on port 5003.
+const KYC_APP_URL =
+  (import.meta as unknown as { env?: { VITE_KYC_APP_URL?: string } }).env
+    ?.VITE_KYC_APP_URL || "http://localhost:5003";
+
+// DigiWallet (digiwallet/) – customer-only, inline dashboard. Backend: set VITE_DIGIWALLET_API_URL or run cd digiwallet/backend && python main.py (port 8000).
+
+// Agentic Bank (Agent/rsoft-agentic-bank) – employee-only. Full app in iframe; run frontend on port 3002.
+const AGENTIC_BANK_APP_URL =
+  (import.meta as unknown as { env?: { VITE_AGENTIC_BANK_APP_URL?: string } })
+    .env?.VITE_AGENTIC_BANK_APP_URL || "http://localhost:3002";
+
+// QR Shield backend API (qr/backend). Run: cd qr/backend && python main.py (port 8000).
+const QR_API_URL =
+  (import.meta as unknown as { env?: { VITE_QR_API_URL?: string } }).env
+    ?.VITE_QR_API_URL || "http://localhost:8000/scan-qr";
+
+// --- KYC Verification View (customer-only: AegisKYC) ---
+const KYCVerificationView = ({
+  onBackHome,
+  onLogout,
+  displayName = "",
+  userId = "",
+  userEmail = "",
+}: {
+  onBackHome: () => void;
+  onLogout: () => void;
+  displayName?: string;
+  userId?: string;
+  userEmail?: string;
+}) => {
+  const kycSrc = `${KYC_APP_URL}/dashboard?embedded=1&name=${encodeURIComponent(displayName)}&email=${encodeURIComponent(userEmail)}&user_id=${encodeURIComponent(userId)}`;
+  return (
+  <div className="min-h-screen flex flex-col bg-[#f8fafc]">
+    <header className="h-14 bg-white border-b border-gray-200 flex items-center justify-between px-4 sm:px-6 shrink-0">
+      <button
+        type="button"
+        onClick={onBackHome}
+        className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#0a192f] hover:bg-gray-50 font-medium"
+      >
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M10 19l-7-7m0 0l7-7m-7 7h18"
+          />
+        </svg>
+        Back to ApexBank
+      </button>
+      <h1 className="text-lg font-semibold text-[#0a192f]">KYC Verification</h1>
+      <button
+        type="button"
+        onClick={onLogout}
+        className="px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#64748b] hover:bg-gray-50 font-medium"
+      >
+        Logout
+      </button>
+    </header>
+    <div className="flex-1 min-h-0 p-4">
+      <div className="rounded-xl border border-gray-200 overflow-hidden bg-white h-full min-h-[calc(100vh-6rem)]">
+        <iframe
+          title="KYC Verification – AegisKYC"
+          src={kycSrc}
+          className="w-full h-full min-h-[600px] border-0"
+          allow="fullscreen"
+        />
+      </div>
+    </div>
+  </div>
+  );
+};
+
+// --- DigiWallet View (digiwallet/ – customer-only: smart buckets, health score, subscriptions) ---
+const DigiWalletView = ({
+  onBackHome,
+  onLogout,
+}: {
+  onBackHome: () => void;
+  onLogout: () => void;
+}) => (
+  <div className="min-h-screen flex flex-col bg-[#f8fafc]">
+    <header className="h-14 bg-white border-b border-gray-200 flex items-center justify-between px-4 sm:px-6 shrink-0">
+      <button
+        type="button"
+        onClick={onBackHome}
+        className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#0a192f] hover:bg-gray-50 font-medium"
+      >
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M10 19l-7-7m0 0l7-7m-7 7h18"
+          />
+        </svg>
+        Back to ApexBank
+      </button>
+      <h1 className="text-lg font-semibold text-[#0a192f]">DigiWallet</h1>
+      <button
+        type="button"
+        onClick={onLogout}
+        className="px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#64748b] hover:bg-gray-50 font-medium"
+      >
+        Logout
+      </button>
+    </header>
+    <div className="flex-1 min-h-0 overflow-auto min-h-[calc(100vh-3.5rem)]">
+      <DigiWalletDashboard />
+    </div>
+  </div>
+);
+
+// --- QR Shield View (inline – customer-only: AI QR malicious link detection) ---
+interface QRScanResult {
+  qr_safe: boolean;
+  risk_level: "LOW" | "MEDIUM" | "HIGH";
+  explanation: string;
+  recommended_action: "ALLOW" | "WARN" | "BLOCK";
+  source: "PATTERN" | "SAFE_BROWSING" | "UPI_CHECK" | "AI";
+}
+type QRScanMode = "paste" | "camera";
+
+const QRCameraScanner = ({
+  onScanSuccess,
+  onError,
+}: {
+  onScanSuccess: (text: string) => void;
+  onError: (msg: string) => void;
+}) => {
+  const scannerRef = useRef<any>(null);
+  const containerIdRef = useRef(
+    "qr-reader-" + Math.random().toString(36).slice(2, 9),
+  );
+  const containerId = containerIdRef.current;
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const scanDoneRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    const Html5Qrcode = (window as unknown as { Html5Qrcode?: any })
+      .Html5Qrcode;
+    if (!Html5Qrcode) {
+      setCameraError("QR scanner library not loaded. Please refresh the page.");
+      return;
+    }
+
+    const start = async () => {
+      try {
+        const scanner = new Html5Qrcode(containerId);
+        scannerRef.current = scanner;
+        await scanner.start(
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 250 },
+            aspectRatio: 1.0,
+          },
+          (decodedText: string) => {
+            if (scanDoneRef.current) return;
+            scanDoneRef.current = true;
+            scanner
+              .stop()
+              .then(() => {
+                if (mountedRef.current) {
+                  setCameraActive(false);
+                  onScanSuccess(decodedText);
+                }
+              })
+              .catch(() => {
+                if (mountedRef.current) onScanSuccess(decodedText);
+              });
+          },
+          () => {},
+        );
+        if (mountedRef.current) setCameraActive(true);
+      } catch (err: unknown) {
+        if (!mountedRef.current) return;
+        const msg =
+          err && typeof err === "object" && "message" in err
+            ? String((err as { message: unknown }).message)
+            : String(err);
+        if (msg.includes("Permission") || msg.includes("NotAllowed")) {
+          setCameraError(
+            "Camera access denied. Allow camera in browser settings and try again.",
+          );
+        } else if (
+          msg.includes("NotFound") ||
+          msg.includes("DevicesNotFound")
+        ) {
+          setCameraError("No camera found. Use Paste QR mode instead.");
+        } else {
+          setCameraError(`Camera error: ${msg}`);
+        }
+        onError(msg);
+      }
+    };
+    const t = setTimeout(start, 150);
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(t);
+      const scanner = scannerRef.current;
+      scannerRef.current = null;
+      if (scanner) {
+        try {
+          if (scanner.isScanning) scanner.stop().catch(() => {});
+        } catch (_) {}
+        try {
+          scanner.clear();
+        } catch (_) {}
+      }
+    };
+  }, []);
+
+  if (cameraError) {
+    return (
+      <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-5 flex items-start gap-3">
+        <span className="text-xl">📷</span>
+        <div>
+          <p className="font-semibold text-red-400 mb-1">Camera Unavailable</p>
+          <p className="text-red-300/80 text-sm">{cameraError}</p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      {!cameraActive && (
+        <div className="flex items-center justify-center gap-3 py-8">
+          <svg
+            className="animate-spin w-6 h-6 text-[#c5a059]"
+            viewBox="0 0 24 24"
+            fill="none"
+          >
+            <circle
+              className="opacity-25"
+              cx="12"
+              cy="12"
+              r="10"
+              stroke="currentColor"
+              strokeWidth="4"
+            />
+            <path
+              className="opacity-75"
+              fill="currentColor"
+              d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+            />
+          </svg>
+          <span className="text-[#c5a059] font-medium">Starting camera...</span>
+        </div>
+      )}
+      <div
+        id={containerId}
+        className="rounded-2xl overflow-hidden border border-[#c5a059]/20"
+        style={{ minHeight: cameraActive ? undefined : "0px" }}
+      />
+      {cameraActive && (
+        <p className="text-center text-gray-400 text-sm">
+          Point your camera at a QR code to scan
+        </p>
+      )}
+    </div>
+  );
+};
+
+const QRShieldView = ({
+  onBackHome,
+  onLogout,
+}: {
+  onBackHome: () => void;
+  onLogout: () => void;
+}) => {
+  const [qrContent, setQrContent] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<QRScanResult | null>(null);
+  const [error, setError] = useState("");
+  const [mode, setMode] = useState<QRScanMode>("paste");
+  const [cameraKey, setCameraKey] = useState(0);
+
+  const handleScanContent = useCallback(async (content: string) => {
+    if (!content.trim()) {
+      setError("Please enter QR content to scan.");
+      return;
+    }
+    setLoading(true);
+    setResult(null);
+    setError("");
+    try {
+      const res = await fetch(QR_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ qr_content: content.trim() }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(
+          data.detail || data.message || `Request failed: ${res.status}`,
+        );
+      }
+      const data = await res.json();
+      setResult(data);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Failed to connect to QR Shield backend.";
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const handlePasteScan = useCallback(() => {
+    handleScanContent(qrContent);
+  }, [qrContent, handleScanContent]);
+
+  const handleCameraScan = useCallback(
+    (decodedText: string) => {
+      setQrContent(decodedText);
+      handleScanContent(decodedText);
+    },
+    [handleScanContent],
+  );
+
+  const switchMode = useCallback(
+    (newMode: QRScanMode) => {
+      if (mode === newMode) return;
+      setMode(newMode);
+      setResult(null);
+      setError("");
+      if (newMode === "camera") setCameraKey((k) => k + 1);
+    },
+    [mode],
+  );
+
+  const handleClear = useCallback(() => {
+    setResult(null);
+    setError("");
+    setQrContent("");
+    if (mode === "camera") setTimeout(() => setCameraKey((k) => k + 1), 100);
+  }, [mode]);
+
+  const riskConfig: Record<
+    QRScanResult["risk_level"],
+    {
+      border: string;
+      bg: string;
+      text: string;
+      icon: string;
+      label: string;
+      glow: string;
+    }
+  > = {
+    LOW: {
+      border: "border-emerald-500/40",
+      bg: "bg-emerald-500/10",
+      text: "text-emerald-400",
+      icon: "✅",
+      label: "Secure QR Code",
+      glow: "shadow-emerald-500/10",
+    },
+    MEDIUM: {
+      border: "border-[#c5a059]/40",
+      bg: "bg-[#c5a059]/10",
+      text: "text-[#c5a059]",
+      icon: "⚠️",
+      label: "Suspicious — Proceed with Caution",
+      glow: "shadow-[#c5a059]/10",
+    },
+    HIGH: {
+      border: "border-red-500/40",
+      bg: "bg-red-500/10",
+      text: "text-red-400",
+      icon: "🚫",
+      label: "Malicious QR Detected — BLOCKED",
+      glow: "shadow-red-500/10",
+    },
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#f8fafc]">
+      <header className="h-14 bg-white border-b border-gray-200 flex items-center justify-between px-4 sm:px-6 shrink-0">
+        <button
+          type="button"
+          onClick={onBackHome}
+          className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#0a192f] hover:bg-gray-50 font-medium"
+        >
+          <svg
+            className="w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M10 19l-7-7m0 0l7-7m-7 7h18"
+            />
+          </svg>
+          Back to ApexBank
+        </button>
+        <h1 className="text-lg font-semibold text-[#0a192f]">QR Shield</h1>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#64748b] hover:bg-gray-50 font-medium"
+        >
+          Logout
+        </button>
+      </header>
+
+      <div className="flex-1 min-h-0 overflow-auto p-4">
+        <div className="max-w-3xl mx-auto">
+          <div className="mb-6">
+            <h2 className="text-2xl font-bold text-[#0a192f] tracking-tight">
+              AI QR <span className="text-[#c5a059]">Shield</span>
+            </h2>
+            <p className="text-[#64748b] text-sm">
+              Malicious QR Code Detection · Run backend:{" "}
+              <code className="bg-gray-100 px-1 rounded text-xs">
+                cd qr/backend && python main.py
+              </code>
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+            <div className="flex items-center gap-4 mb-6">
+              <div className="bg-[#c5a059]/10 border border-[#c5a059]/20 p-3 rounded-xl">
+                <Shield className="w-7 h-7 text-[#c5a059]" />
+              </div>
+              <div>
+                <h3 className="text-lg font-bold text-[#0a192f]">Scan QR</h3>
+                <p className="text-gray-500 text-sm">
+                  Paste URL/UPI or use camera
+                </p>
+              </div>
+            </div>
+
+            <div className="flex gap-1 p-1 bg-gray-100 rounded-xl mb-6 w-fit">
+              <button
+                type="button"
+                onClick={() => switchMode("paste")}
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                  mode === "paste"
+                    ? "bg-[#c5a059] text-[#0a192f] shadow"
+                    : "text-gray-500 hover:bg-gray-200"
+                }`}
+              >
+                Paste QR
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("camera")}
+                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                  mode === "camera"
+                    ? "bg-[#c5a059] text-[#0a192f] shadow"
+                    : "text-gray-500 hover:bg-gray-200"
+                }`}
+              >
+                Scan with Camera
+              </button>
+            </div>
+
+            {mode === "paste" && (
+              <div className="space-y-4 mb-6">
+                <label className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                  QR content / URL / UPI
+                </label>
+                <textarea
+                  value={qrContent}
+                  onChange={(e) => setQrContent(e.target.value)}
+                  placeholder="Paste QR content or URL..."
+                  className="w-full px-4 py-3 border border-gray-200 rounded-xl text-[#0a192f] placeholder:text-gray-400 focus:border-[#c5a059] focus:ring-2 focus:ring-[#c5a059]/20 outline-none resize-none font-mono text-sm"
+                  rows={3}
+                />
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={handlePasteScan}
+                    disabled={loading}
+                    className="px-6 py-3 rounded-xl font-medium bg-[#c5a059] text-[#0a192f] hover:bg-[#b38e4a] disabled:opacity-70 flex items-center gap-2"
+                  >
+                    {loading ? (
+                      <>
+                        <svg
+                          className="animate-spin w-5 h-5"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                        >
+                          <circle
+                            className="opacity-25"
+                            cx="12"
+                            cy="12"
+                            r="10"
+                            stroke="currentColor"
+                            strokeWidth="4"
+                          />
+                          <path
+                            className="opacity-75"
+                            fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                          />
+                        </svg>
+                        Analyzing...
+                      </>
+                    ) : (
+                      <>
+                        <Shield className="w-5 h-5" />
+                        Scan QR
+                      </>
+                    )}
+                  </button>
+                  {(result || error) && (
+                    <button
+                      type="button"
+                      onClick={handleClear}
+                      className="px-5 py-3 rounded-xl font-medium border border-gray-300 text-gray-700 hover:bg-gray-50"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {mode === "camera" && (
+              <div className="space-y-4 mb-6">
+                <div
+                  key={cameraKey}
+                  className="bg-gray-50 border border-gray-100 rounded-2xl p-4"
+                >
+                  <QRCameraScanner
+                    onScanSuccess={handleCameraScan}
+                    onError={setError}
+                  />
+                </div>
+                {qrContent && (
+                  <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
+                    <p className="text-xs font-bold uppercase text-gray-500 mb-1">
+                      Decoded
+                    </p>
+                    <p className="text-[#0a192f] font-mono text-sm break-all">
+                      {qrContent}
+                    </p>
+                  </div>
+                )}
+                {(result || error) && (
+                  <button
+                    type="button"
+                    onClick={handleClear}
+                    className="px-5 py-3 rounded-xl font-medium border border-gray-300 text-gray-700 hover:bg-gray-50"
+                  >
+                    Scan Another
+                  </button>
+                )}
+              </div>
+            )}
+
+            {loading && mode === "camera" && (
+              <div className="flex items-center justify-center gap-3 py-4 mb-4">
+                <svg
+                  className="animate-spin w-6 h-6 text-[#c5a059]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                  />
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                  />
+                </svg>
+                <span className="text-[#c5a059] font-medium">
+                  Analyzing QR with AI...
+                </span>
+              </div>
+            )}
+
+            {error && (
+              <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-start gap-3 mb-4">
+                <span className="text-xl">❌</span>
+                <div>
+                  <p className="font-semibold text-red-600 mb-1">Scan Failed</p>
+                  <p className="text-red-600/90 text-sm">{error}</p>
+                </div>
+              </div>
+            )}
+
+            {result &&
+              (() => {
+                const cfg = riskConfig[result.risk_level];
+                return (
+                  <div
+                    className={`${cfg.bg} ${cfg.border} border rounded-2xl p-5 shadow-sm ${cfg.glow}`}
+                  >
+                    <div className="flex items-center gap-3 mb-3">
+                      <span className="text-2xl">{cfg.icon}</span>
+                      <div>
+                        <p className={`font-bold ${cfg.text}`}>{cfg.label}</p>
+                        <p className="text-gray-500 text-sm">
+                          Risk: {result.risk_level} · Action:{" "}
+                          {result.recommended_action}
+                        </p>
+                      </div>
+                    </div>
+                    {result.source === "SAFE_BROWSING" && (
+                      <div className="flex items-center gap-2 mb-3 px-3 py-2 bg-red-500/10 border border-red-500/20 rounded-xl w-fit">
+                        <span className="text-xs font-bold text-red-600 uppercase">
+                          Flagged by Safe Browsing
+                        </span>
+                      </div>
+                    )}
+                    <div className="bg-black/5 rounded-xl p-3 mb-3">
+                      <p className="text-xs font-bold uppercase text-gray-500 mb-1">
+                        Analysis
+                      </p>
+                      <p className="text-gray-700 text-sm leading-relaxed">
+                        {result.explanation}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 text-gray-500 text-xs">
+                      <Lock className="w-4 h-4" />
+                      Source: {result.source}
+                    </div>
+                  </div>
+                );
+              })()}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- Agentic Bank View (full app in iframe – ApexBank theme, back to employee dashboard) ---
+const AgenticBankView = ({
+  onBackHome,
+  onBackToDashboard,
+  onLogout,
+}: {
+  onBackHome: () => void;
+  onBackToDashboard?: () => void;
+  onLogout: () => void;
+}) => (
+  <div className="min-h-screen flex flex-col bg-[#f8fafc]">
+    <header className="h-16 bg-white/95 backdrop-blur-md border-b border-gray-100 flex items-center justify-between px-4 sm:px-6 shrink-0 shadow-sm">
+      <div className="flex items-center gap-4">
+        <button
+          type="button"
+          onClick={onBackToDashboard ?? onBackHome}
+          className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#c5a059]/30 text-[#c5a059] hover:bg-[#c5a059]/10 font-medium text-sm transition-colors"
+        >
+          <svg
+            className="w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M10 19l-7-7m0 0l7-7m-7 7h18"
+            />
+          </svg>
+          Back to Employee Dashboard
+        </button>
+        <div className="hidden sm:flex items-center gap-2 text-[#64748b]">|</div>
+        <div className="flex items-center gap-2">
+          <div className="bg-[#0a192f] p-1.5 rounded-lg">
+            <Shield className="w-5 h-5 text-[#c5a059]" />
+          </div>
+          <span className="text-lg font-bold text-[#0a192f]">
+            Apex<span className="text-[#c5a059]">Bank</span>
+            <span className="text-[#64748b] font-semibold text-base ml-1.5">· Agentic Bank</span>
+          </span>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onLogout}
+        className="px-4 py-2.5 rounded-lg border border-[#c5a059]/30 text-[#64748b] hover:bg-[#c5a059]/10 hover:text-[#c5a059] font-medium text-sm transition-colors"
+      >
+        Logout
+      </button>
+    </header>
+    <div className="flex-1 min-h-0 p-4">
+      <div className="rounded-xl border border-[#c5a059]/20 overflow-hidden bg-white shadow-lg h-full min-h-[calc(100vh-6rem)]">
+        <iframe
+          title="Agentic Bank (RSoft Agentic Bank)"
+          src={AGENTIC_BANK_APP_URL}
+          className="w-full h-full min-h-[600px] border-0"
+          allow="fullscreen"
+        />
+      </div>
+    </div>
+  </div>
+);
+
+// --- Revenue Leakage View (foreclosure app – employee-only) ---
 const RevenueLeakageView = ({
   onBackHome,
   onLogout,
@@ -55,12 +789,24 @@ const RevenueLeakageView = ({
         onClick={onBackHome}
         className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#0a192f] hover:bg-gray-50 font-medium"
       >
-        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M10 19l-7-7m0 0l7-7m-7 7h18"
+          />
         </svg>
         Back to ApexBank
       </button>
-      <h1 className="text-lg font-semibold text-[#0a192f]">Revenue Leakage Early Warning</h1>
+      <h1 className="text-lg font-semibold text-[#0a192f]">
+        Revenue Leakage Early Warning
+      </h1>
       <button
         type="button"
         onClick={onLogout}
@@ -74,6 +820,615 @@ const RevenueLeakageView = ({
         <iframe
           title="Revenue Leakage Early Warning System (RetainAI)"
           src={FORECLOSURE_APP_URL}
+          className="w-full h-full min-h-[600px] border-0"
+          allow="fullscreen"
+        />
+      </div>
+    </div>
+  </div>
+);
+
+// --- Employee Dashboard (Policy Change + Revenue Leakage; PolicyGuardian Suite removed) ---
+const SimpleEmployeeDashboard = ({
+  onBackHome,
+  onLogout,
+  onOpenPolicyChange,
+  onOpenRevenueLeakage,
+  onOpenAgenticBank,
+}: {
+  onBackHome: () => void;
+  onLogout: () => void;
+  onOpenPolicyChange: () => void;
+  onOpenRevenueLeakage: () => void;
+  onOpenAgenticBank?: () => void;
+}) => (
+  <div className="min-h-screen flex flex-col bg-[#f8fafc]">
+    <header className="h-14 bg-white border-b border-gray-200 flex items-center justify-between px-4 sm:px-6 shrink-0">
+      <button
+        type="button"
+        onClick={onBackHome}
+        className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#0a192f] hover:bg-gray-50 font-medium"
+      >
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M10 19l-7-7m0 0l7-7m-7 7h18"
+          />
+        </svg>
+        Back to ApexBank
+      </button>
+      <h1 className="text-lg font-semibold text-[#0a192f]">
+        Employee Dashboard
+      </h1>
+      <button
+        type="button"
+        onClick={onLogout}
+        className="px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#64748b] hover:bg-gray-50 font-medium"
+      >
+        Logout
+      </button>
+    </header>
+    <div className="flex-1 p-6 max-w-2xl mx-auto w-full flex flex-col justify-center">
+      <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-[#0a192f] mb-2">Tools</h2>
+        <p className="text-sm text-[#64748b] mb-4">Choose an app to open.</p>
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={onOpenPolicyChange}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg border border-[#c5a059]/30 text-[#0a192f] hover:bg-[#c5a059]/10 font-medium text-left transition-colors"
+          >
+            <Shield className="w-5 h-5 text-[#c5a059]" />
+            <span>Policy Change – Regulatory Sentinel</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenRevenueLeakage}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-lg border border-[#c5a059]/30 text-[#0a192f] hover:bg-[#c5a059]/10 font-medium text-left transition-colors"
+          >
+            <Lightning className="w-5 h-5 text-[#c5a059]" />
+            <span>Revenue Leakage Early Warning (RetainAI)</span>
+          </button>
+          {onOpenAgenticBank && (
+            <button
+              type="button"
+              onClick={onOpenAgenticBank}
+              className="w-full flex items-center gap-3 px-4 py-3 rounded-lg border border-[#c5a059]/30 text-[#0a192f] hover:bg-[#c5a059]/10 font-medium text-left transition-colors"
+            >
+              <Shield className="w-5 h-5 text-[#c5a059]" />
+              <span>Agentic Bank</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+// --- Agentic Shield View (customer-only: contract analysis) ---
+type RedFlag = {
+  title: string;
+  description: string;
+  severity: string;
+  gdprArticle?: string;
+};
+const AgenticShieldView = ({
+  onBackHome,
+  onLogout,
+  displayName,
+}: {
+  onBackHome: () => void;
+  onLogout: () => void;
+  displayName: string | null;
+}) => {
+  const [loanTypes, setLoanTypes] = useState<{ loan_type: string }[]>([]);
+  const [selectedLoan, setSelectedLoan] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    flags: RedFlag[];
+    email: string;
+  } | null>(null);
+  const [fileUploading, setFileUploading] = useState(false);
+  const [textInput, setTextInput] = useState("");
+  const [analyzingText, setAnalyzingText] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [applicationResult, setApplicationResult] = useState<{
+    success: boolean;
+    applicationId?: string;
+    error?: string;
+  } | null>(null);
+  const [appForm, setAppForm] = useState({
+    fullName: "",
+    email: "",
+    address: "",
+    annualIncome: "",
+    loanAmount: "",
+    loanDuration: "",
+    employmentType: "Full-Time",
+  });
+
+  const viewLoanDocument = () => {
+    if (selectedLoan)
+      window.open(
+        `${AGENTIC_SHIELD_URL}/loan-document/${encodeURIComponent(selectedLoan)}`,
+        "_blank",
+      );
+  };
+
+  const submitLoanApplication = () => {
+    if (!selectedLoan || !appForm.fullName || !appForm.email) return;
+    setApplicationResult(null);
+    setSubmitting(true);
+    fetch(`${AGENTIC_SHIELD_URL}/submit-loan-application`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        loanType: selectedLoan,
+        userData: appForm,
+      }),
+    })
+      .then((r) => r.json())
+      .then((data) =>
+        setApplicationResult(
+          data.success
+            ? { success: true, applicationId: data.applicationId }
+            : { success: false, error: data.detail || "Submission failed" },
+        ),
+      )
+      .catch((e) =>
+        setApplicationResult({
+          success: false,
+          error: e.message || "Submission failed",
+        }),
+      )
+      .finally(() => setSubmitting(false));
+  };
+
+  React.useEffect(() => {
+    fetch(`${AGENTIC_SHIELD_URL}/loans`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => {
+        const raw = Array.isArray(data) ? data : [];
+        const list = raw
+          .map((x) =>
+            typeof x === "string"
+              ? { loan_type: x }
+              : { loan_type: (x as { loan_type?: string }).loan_type ?? "" },
+          )
+          .filter((x) => x.loan_type);
+        setLoanTypes(list);
+        if (list.length && !selectedLoan) setSelectedLoan(list[0].loan_type);
+      })
+      .catch(() => setLoanTypes([]));
+  }, []);
+
+  const analyzeLoan = () => {
+    if (!selectedLoan) return;
+    setError(null);
+    setResult(null);
+    setLoading(true);
+    fetch(
+      `${AGENTIC_SHIELD_URL}/analyze-loan/${encodeURIComponent(selectedLoan)}`,
+      { method: "POST" },
+    )
+      .then((r) => {
+        if (!r.ok) throw new Error(r.statusText || "Analysis failed");
+        return r.json();
+      })
+      .then((data) =>
+        setResult({ flags: data.flags || [], email: data.email || "" }),
+      )
+      .catch((e) => setError(e.message || "Analysis failed"))
+      .finally(() => setLoading(false));
+  };
+
+  const analyzeText = () => {
+    const text = textInput.trim();
+    if (text.length < 10) return;
+    setError(null);
+    setResult(null);
+    setAnalyzingText(true);
+    fetch(`${AGENTIC_SHIELD_URL}/analyze`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ document: text }),
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error(r.statusText || "Analysis failed");
+        return r.json();
+      })
+      .then((data) =>
+        setResult({ flags: data.flags || [], email: data.email || "" }),
+      )
+      .catch((e) => setError(e.message || "Analysis failed"))
+      .finally(() => setAnalyzingText(false));
+  };
+
+  const onFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    setResult(null);
+    setFileUploading(true);
+    const form = new FormData();
+    form.append("file", file);
+    fetch(`${AGENTIC_SHIELD_URL}/analyze-file`, { method: "POST", body: form })
+      .then((r) => {
+        if (!r.ok) throw new Error(r.statusText || "Analysis failed");
+        return r.json();
+      })
+      .then((data) =>
+        setResult({ flags: data.flags || [], email: data.email || "" }),
+      )
+      .catch((e) => setError(e.message || "Analysis failed"))
+      .finally(() => {
+        setFileUploading(false);
+        e.target.value = "";
+      });
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#f8fafc]">
+      <header className="h-14 bg-white border-b border-gray-200 flex items-center justify-between px-4 sm:px-6 shrink-0">
+        <button
+          type="button"
+          onClick={onBackHome}
+          className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#0a192f] hover:bg-gray-50 font-medium"
+        >
+          <svg
+            className="w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M10 19l-7-7m0 0l7-7m-7 7h18"
+            />
+          </svg>
+          Back to ApexBank
+        </button>
+        <h1 className="text-lg font-semibold text-[#0a192f] flex items-center gap-2">
+          <Shield className="w-5 h-5 text-[#c5a059]" />
+          Agentic Shield
+        </h1>
+        <div className="flex items-center gap-3">
+          {displayName && (
+            <span className="text-sm text-[#64748b] hidden sm:inline">
+              Logged in as {displayName}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onLogout}
+            className="px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#64748b] hover:bg-gray-50 font-medium"
+          >
+            Logout
+          </button>
+        </div>
+      </header>
+      <div className="flex-1 p-4 sm:p-6 max-w-4xl mx-auto w-full">
+        <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+          <p className="text-[#64748b] mb-4">
+            Paste contract text or upload a PDF/document. Agentic Shield flags
+            important terms and conditions and suggests a negotiation email.
+          </p>
+          <div className="flex flex-wrap gap-3 items-end mb-4">
+            <div>
+              <label className="block text-sm font-medium text-[#0a192f] mb-1">
+                Loan type
+              </label>
+              <select
+                value={selectedLoan}
+                onChange={(e) => setSelectedLoan(e.target.value)}
+                className="border border-gray-200 rounded-lg px-3 py-2 text-[#0a192f] min-w-[180px]"
+              >
+                {loanTypes.length === 0 && <option value="">Loading…</option>}
+                {loanTypes.map((l) => (
+                  <option key={l.loan_type} value={l.loan_type}>
+                    {l.loan_type}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={analyzeLoan}
+              disabled={loading || !selectedLoan}
+              className="px-4 py-2 rounded-lg bg-[#c5a059] text-white font-medium hover:bg-[#b8924a] disabled:opacity-50"
+            >
+              {loading ? "Analyzing…" : "Analyze contract"}
+            </button>
+            <button
+              type="button"
+              onClick={viewLoanDocument}
+              disabled={!selectedLoan}
+              className="px-4 py-2 rounded-lg border border-[#c5a059] text-[#c5a059] font-medium hover:bg-[#c5a059]/10 disabled:opacity-50"
+            >
+              View loan document
+            </button>
+          </div>
+          <div className="mb-4">
+            <label className="block text-sm font-medium text-[#0a192f] mb-1">
+              Or paste / type contract text
+            </label>
+            <textarea
+              value={textInput}
+              onChange={(e) => setTextInput(e.target.value)}
+              placeholder="Paste or type terms and conditions here (min 10 characters)..."
+              rows={5}
+              className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-[#0a192f] placeholder:text-gray-400 resize-y"
+            />
+            <button
+              type="button"
+              onClick={analyzeText}
+              disabled={analyzingText || textInput.trim().length < 10}
+              className="mt-2 px-4 py-2 rounded-lg bg-[#c5a059] text-white font-medium hover:bg-[#b8924a] disabled:opacity-50"
+            >
+              {analyzingText ? "Analyzing…" : "Analyze text"}
+            </button>
+          </div>
+          <div className="text-sm text-[#64748b] mb-2">
+            Or upload a document (.txt, .pdf, .docx)
+          </div>
+          <input
+            type="file"
+            accept=".txt,.pdf,.docx"
+            onChange={onFileChange}
+            disabled={fileUploading}
+            className="text-sm text-[#0a192f]"
+          />
+          {error && (
+            <div className="mt-4 p-3 rounded-lg bg-red-50 text-red-700 text-sm">
+              {error}
+            </div>
+          )}
+          {result && (
+            <div className="mt-6 space-y-4">
+              <h3 className="font-semibold text-[#0a192f]">Red flags</h3>
+              <ul className="space-y-2">
+                {result.flags.map((f, i) => (
+                  <li
+                    key={i}
+                    className="p-3 rounded-lg border border-amber-200 bg-amber-50/50 text-[#0a192f] text-sm"
+                  >
+                    <span className="font-medium text-[#c5a059]">
+                      {f.title}
+                    </span>{" "}
+                    — {f.description}
+                    {f.severity && (
+                      <span className="ml-2 text-xs text-[#64748b]">
+                        ({f.severity})
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {result.email && (
+                <>
+                  <h3 className="font-semibold text-[#0a192f]">
+                    Negotiation email
+                  </h3>
+                  <pre className="p-4 rounded-lg bg-[#f1f5f9] text-sm text-[#0a192f] whitespace-pre-wrap overflow-x-auto">
+                    {result.email}
+                  </pre>
+                </>
+              )}
+            </div>
+          )}
+
+          <hr className="my-6 border-gray-200" />
+
+          <h3 className="font-semibold text-[#0a192f] mb-3">
+            Submit loan application
+          </h3>
+          <p className="text-sm text-[#64748b] mb-4">
+            Fill in your details to submit a signed loan application for the
+            selected loan type.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+            <div>
+              <label className="block text-sm font-medium text-[#0a192f] mb-1">
+                Full name
+              </label>
+              <input
+                type="text"
+                value={appForm.fullName}
+                onChange={(e) =>
+                  setAppForm((f) => ({ ...f, fullName: e.target.value }))
+                }
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-[#0a192f]"
+                placeholder="John Doe"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-[#0a192f] mb-1">
+                Email
+              </label>
+              <input
+                type="email"
+                value={appForm.email}
+                onChange={(e) =>
+                  setAppForm((f) => ({ ...f, email: e.target.value }))
+                }
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-[#0a192f]"
+                placeholder="john@example.com"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium text-[#0a192f] mb-1">
+                Address
+              </label>
+              <input
+                type="text"
+                value={appForm.address}
+                onChange={(e) =>
+                  setAppForm((f) => ({ ...f, address: e.target.value }))
+                }
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-[#0a192f]"
+                placeholder="123 Main St"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-[#0a192f] mb-1">
+                Annual income
+              </label>
+              <input
+                type="text"
+                value={appForm.annualIncome}
+                onChange={(e) =>
+                  setAppForm((f) => ({ ...f, annualIncome: e.target.value }))
+                }
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-[#0a192f]"
+                placeholder="50000"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-[#0a192f] mb-1">
+                Loan amount
+              </label>
+              <input
+                type="text"
+                value={appForm.loanAmount}
+                onChange={(e) =>
+                  setAppForm((f) => ({ ...f, loanAmount: e.target.value }))
+                }
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-[#0a192f]"
+                placeholder="25000"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-[#0a192f] mb-1">
+                Loan duration (years)
+              </label>
+              <input
+                type="text"
+                value={appForm.loanDuration}
+                onChange={(e) =>
+                  setAppForm((f) => ({ ...f, loanDuration: e.target.value }))
+                }
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-[#0a192f]"
+                placeholder="5"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-[#0a192f] mb-1">
+                Employment type
+              </label>
+              <select
+                value={appForm.employmentType}
+                onChange={(e) =>
+                  setAppForm((f) => ({ ...f, employmentType: e.target.value }))
+                }
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-[#0a192f]"
+              >
+                <option value="Full-Time">Full-Time</option>
+                <option value="Part-Time">Part-Time</option>
+                <option value="Self-Employed">Self-Employed</option>
+                <option value="Contract">Contract</option>
+                <option value="Student">Student</option>
+              </select>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={submitLoanApplication}
+            disabled={
+              submitting || !selectedLoan || !appForm.fullName || !appForm.email
+            }
+            className="px-4 py-2 rounded-lg bg-[#c5a059] text-white font-medium hover:bg-[#b8924a] disabled:opacity-50"
+          >
+            {submitting ? "Submitting…" : "Submit application"}
+          </button>
+          {applicationResult && (
+            <div
+              className={`mt-3 p-3 rounded-lg text-sm ${
+                applicationResult.success
+                  ? "bg-green-50 text-green-700"
+                  : "bg-red-50 text-red-700"
+              }`}
+            >
+              {applicationResult.success ? (
+                <>
+                  Application submitted. ID: {applicationResult.applicationId}
+                </>
+              ) : (
+                applicationResult.error
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- Shadow View (shadow/ – customer-only: Care Credit / Shadow-Labor Ledger) ---
+const ShadowView = ({
+  onBackHome,
+  onLogout,
+  displayName,
+}: {
+  onBackHome: () => void;
+  onLogout: () => void;
+  displayName: string | null;
+}) => (
+  <div className="min-h-screen flex flex-col bg-[#f8fafc]">
+    <header className="h-14 bg-white border-b border-gray-200 flex items-center justify-between px-4 sm:px-6 shrink-0">
+      <button
+        type="button"
+        onClick={onBackHome}
+        className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#0a192f] hover:bg-gray-50 font-medium"
+      >
+        <svg
+          className="w-4 h-4"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M10 19l-7-7m0 0l7-7m-7 7h18"
+          />
+        </svg>
+        Back to ApexBank
+      </button>
+      <h1 className="text-lg font-semibold text-[#0a192f] flex items-center gap-2">
+        <PiggyBank className="w-5 h-5 text-[#c5a059]" />
+        Shadow – Care Credit
+      </h1>
+      <div className="flex items-center gap-3">
+        {displayName && (
+          <span className="text-sm text-[#64748b] hidden sm:inline">
+            Logged in as {displayName}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={onLogout}
+          className="px-3 py-2 rounded-lg border border-gray-200 text-sm text-[#64748b] hover:bg-gray-50 font-medium"
+        >
+          Logout
+        </button>
+      </div>
+    </header>
+    <div className="flex-1 min-h-0 p-4">
+      <div className="rounded-xl border border-gray-200 overflow-hidden bg-white h-full min-h-[calc(100vh-6rem)]">
+        <iframe
+          title="Shadow – Care Credit (Shadow-Labor Ledger)"
+          src={SHADOW_APP_URL}
           className="w-full h-full min-h-[600px] border-0"
           allow="fullscreen"
         />
@@ -237,6 +1592,13 @@ const LandingPage = ({
   onOpenEmployeeDashboard,
   onOpenPolicyChange,
   onOpenRevenueLeakage,
+  onOpenAgenticBank,
+  onOpenAgenticShield,
+  onOpenTermsConditionsFlagging,
+  onOpenShadow,
+  onOpenQR,
+  onOpenKYC,
+  onOpenDigiWallet,
 }: {
   onSignup: () => void;
   onLogin: () => void;
@@ -246,6 +1608,13 @@ const LandingPage = ({
   onOpenEmployeeDashboard?: () => void;
   onOpenPolicyChange?: () => void;
   onOpenRevenueLeakage?: () => void;
+  onOpenAgenticBank?: () => void;
+  onOpenAgenticShield?: () => void;
+  onOpenTermsConditionsFlagging?: () => void;
+  onOpenShadow?: () => void;
+  onOpenQR?: () => void;
+  onOpenKYC?: () => void;
+  onOpenDigiWallet?: () => void;
 }) => {
   const userType = getUserType();
   const isEmployee = userType === "employee";
@@ -263,13 +1632,15 @@ const LandingPage = ({
                 Apex<span className="text-[#c5a059]">Bank</span>
               </span>
             </div>
-            <div className="hidden md:flex items-center gap-8 text-[#64748b] font-medium">
-              <a href="#" className="hover:text-[#c5a059] transition-colors">
-                Home
-              </a>
-              <a href="#" className="hover:text-[#c5a059] transition-colors">
-                Services
-              </a>
+            <div className="hidden md:flex items-center gap-2 text-[#64748b] font-medium min-w-0 overflow-x-auto">
+              <a
+                href="#"
+                className="hover:text-[#c5a059] transition-colors shrink-0"
+              ></a>
+              <a
+                href="#"
+                className="hover:text-[#c5a059] transition-colors shrink-0"
+              ></a>
               {isLoggedIn && isEmployee ? (
                 <>
                   <span className="font-medium">Employee Dashboard</span>
@@ -278,7 +1649,7 @@ const LandingPage = ({
                     className="px-4 py-2 rounded-lg bg-[#c5a059]/10 text-[#c5a059] hover:bg-[#c5a059]/20 transition-colors font-medium flex items-center gap-2"
                   >
                     <Shield className="w-4 h-4" />
-                    PolicyGuardian Suite
+                    Employee Dashboard
                   </button>
                   <button
                     onClick={onOpenPolicyChange}
@@ -293,16 +1664,79 @@ const LandingPage = ({
                     <Lightning className="w-4 h-4" />
                     Revenue Leakage
                   </button>
+                  {onOpenAgenticBank && (
+                    <button
+                      onClick={onOpenAgenticBank}
+                      className="px-4 py-2 rounded-lg border border-[#c5a059]/30 text-[#c5a059] hover:bg-[#c5a059]/10 transition-colors font-medium flex items-center gap-2"
+                    >
+                      <Shield className="w-4 h-4" />
+                      Agentic Bank
+                    </button>
+                  )}
                 </>
               ) : (
-                <span className="font-medium">
-                  {isLoggedIn && getUserType() === "customer"
-                    ? "Customer Dashboard"
-                    : "Dashboard"}
-                </span>
+                <>
+                  <span className="font-medium shrink-0 text-sm">
+                    {isLoggedIn && getUserType() === "customer"
+                      ? "Customer"
+                      : "Dashboard"}
+                  </span>
+                  {isLoggedIn && getUserType() === "customer" && onOpenKYC && (
+                    <button
+                      onClick={onOpenKYC}
+                      className="px-2 py-1.5 rounded-lg border border-[#c5a059]/30 text-[#c5a059] hover:bg-[#c5a059]/10 transition-colors font-medium flex items-center gap-1.5 text-sm shrink-0"
+                    >
+                      <Badge className="w-4 h-4" />
+                      KYC
+                    </button>
+                  )}
+
+                  {isLoggedIn &&
+                    getUserType() === "customer" &&
+                    onOpenTermsConditionsFlagging && (
+                      <button
+                        onClick={onOpenTermsConditionsFlagging}
+                        className="px-2 py-1.5 rounded-lg border border-[#c5a059]/30 text-[#c5a059] hover:bg-[#c5a059]/10 transition-colors font-medium flex items-center gap-1.5 text-sm shrink-0"
+                      >
+                        <Shield className="w-4 h-4" />
+                        T&amp;C Flagging
+                      </button>
+                    )}
+                  {isLoggedIn &&
+                    getUserType() === "customer" &&
+                    onOpenShadow && (
+                      <button
+                        onClick={onOpenShadow}
+                        className="px-2 py-1.5 rounded-lg border border-[#c5a059]/30 text-[#c5a059] hover:bg-[#c5a059]/10 transition-colors font-medium flex items-center gap-1.5 text-sm shrink-0"
+                      >
+                        <Lightning className="w-4 h-4" />
+                        Shadow Labour
+                      </button>
+                    )}
+                  {isLoggedIn && getUserType() === "customer" && onOpenQR && (
+                    <button
+                      onClick={onOpenQR}
+                      className="px-2 py-1.5 rounded-lg border border-[#c5a059]/30 text-[#c5a059] hover:bg-[#c5a059]/10 transition-colors font-medium flex items-center gap-1.5 text-sm shrink-0"
+                    >
+                      <Shield className="w-4 h-4" />
+                      QR Shield
+                    </button>
+                  )}
+                  {isLoggedIn &&
+                    getUserType() === "customer" &&
+                    onOpenDigiWallet && (
+                      <button
+                        onClick={onOpenDigiWallet}
+                        className="px-2 py-1.5 rounded-lg border border-[#c5a059]/30 text-[#c5a059] hover:bg-[#c5a059]/10 transition-colors font-medium flex items-center gap-1.5 text-sm shrink-0"
+                      >
+                        <CreditCardIcon className="w-4 h-4" />
+                        DigiWallet
+                      </button>
+                    )}
+                </>
               )}
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2 shrink-0">
               {!isLoggedIn ? (
                 <>
                   <button
@@ -321,18 +1755,18 @@ const LandingPage = ({
                 </>
               ) : (
                 <>
-                  <div className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-full bg-white/80 border border-gray-200">
-                    <div className="w-8 h-8 rounded-full bg-[#0a192f] flex items-center justify-center text-sm font-semibold text-[#c5a059]">
+                  <div className="hidden sm:flex items-center gap-2 px-2 py-1.5 rounded-full bg-white/80 border border-gray-200 max-w-[140px] min-w-0">
+                    <div className="w-7 h-7 rounded-full bg-[#0a192f] flex items-center justify-center text-xs font-semibold text-[#c5a059] shrink-0">
                       {(displayName || "U").charAt(0).toUpperCase()}
                     </div>
-                    <span className="text-sm font-medium text-[#0a192f]">
+                    <span className="text-sm font-medium text-[#0a192f] truncate">
                       {displayName || "Logged in"}
                     </span>
                   </div>
                   <Button
                     onClick={onLogout}
                     variant="outline"
-                    className="!px-5 !py-2.5"
+                    className="!px-3 !py-2 !text-sm"
                   >
                     Logout
                   </Button>
@@ -753,21 +2187,23 @@ const SignUpPage = ({
 
       if (response.success && response.token) {
         setAuthToken(response.token);
+        if (response.user?.id) setUserId(response.user.id);
+        if (response.user?.email) setUserEmail(response.user.email);
         if (response.user?.firstName && response.user?.lastName) {
           setUserName(response.user.firstName, response.user.lastName);
           onAuthChange?.(
-            `${response.user.firstName} ${response.user.lastName}`
+            `${response.user.firstName} ${response.user.lastName}`,
           );
         } else {
           onAuthChange?.();
         }
         if (userType === "customer" && !response.user?.emailVerified) {
           alert(
-            `Registration successful! Please check your email to verify your account.`
+            `Registration successful! Please check your email to verify your account.`,
           );
         } else {
           alert(
-            `Registration successful! Welcome ${response.user?.firstName} ${response.user?.lastName}`
+            `Registration successful! Welcome ${response.user?.firstName} ${response.user?.lastName}`,
           );
         }
         // After registration, go back home
@@ -1095,7 +2531,7 @@ const LoginPage = ({
 }) => {
   // Local login toggle: 'customer' vs 'employee'
   const [userTypeState, setUserTypeState] = useState<"customer" | "employee">(
-    "customer"
+    "customer",
   );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -1103,7 +2539,7 @@ const LoginPage = ({
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loginMethod, setLoginMethod] = useState<"password" | "email">(
-    "password"
+    "password",
   );
   const [emailSent, setEmailSent] = useState(false);
 
@@ -1120,6 +2556,8 @@ const LoginPage = ({
 
       if (response.success && response.token) {
         setAuthToken(response.token);
+        if (response.user?.id) setUserId(response.user.id);
+        if (response.user?.email) setUserEmail(response.user.email);
         if (response.user?.type) {
           setUserType(response.user.type);
         }
@@ -1129,13 +2567,13 @@ const LoginPage = ({
         ) {
           setUserName(response.user.firstName, response.user.lastName);
           onAuthChange?.(
-            `${response.user.firstName} ${response.user.lastName}`
+            `${response.user.firstName} ${response.user.lastName}`,
           );
         } else {
           onAuthChange?.();
         }
         alert(
-          `Login successful! Welcome ${response.user?.firstName} ${response.user?.lastName}`
+          `Login successful! Welcome ${response.user?.firstName} ${response.user?.lastName}`,
         );
         // After login (customer or employee), go back to home
         onBack();
@@ -1143,7 +2581,7 @@ const LoginPage = ({
         // Check if email verification is required
         if (response.emailVerified === false) {
           setError(
-            "Please verify your email first. Check your inbox for the verification link."
+            "Please verify your email first. Check your inbox for the verification link.",
           );
         } else {
           setError(response.message || "Login failed");
@@ -1555,12 +2993,25 @@ const VerifyEmailPage = ({ onBack }: { onBack: () => void }) => {
 
 export default function App() {
   const [view, setView] = useState<
-    "home" | "signup" | "login" | "verify-email" | "employee-dashboard" | "policy-change" | "foreclosure"
+    | "home"
+    | "signup"
+    | "login"
+    | "verify-email"
+    | "employee-dashboard"
+    | "policy-change"
+    | "foreclosure"
+    | "agentic-bank"
+    | "agentic-shield"
+    | "terms-conditions-flagging"
+    | "shadow"
+    | "qr"
+    | "kyc"
+    | "digiwallet"
   >("home");
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(!!getAuthToken());
   const [displayName, setDisplayName] = useState<string | null>(null);
 
-  // On load: if already logged in as employee, show PolicyGuardian dashboard
+  // On load: if already logged in as employee, show employee dashboard
   React.useEffect(() => {
     const token = getAuthToken();
     const userType = getUserType();
@@ -1574,17 +3025,32 @@ export default function App() {
     }
   }, []);
 
+  // Employee-only views: redirect non-employees to home (Policy Change, Revenue Leakage)
+  React.useEffect(() => {
+    const userType = getUserType();
+    if (
+      userType !== "employee" &&
+      (view === "policy-change" ||
+        view === "foreclosure" ||
+        view === "agentic-bank")
+    ) {
+      setView("home");
+    }
+  }, [view]);
+
   // Check for OAuth callback, email verification, or magic link
   React.useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const token = urlParams.get("token");
     const type = urlParams.get("type");
 
-    // Check if it's an OAuth callback
+    // Check if it's an OAuth callback (Google login)
     if (token && type) {
       setAuthToken(token);
+      setUserType(type === "employee" ? "employee" : "customer");
+      setIsLoggedIn(true);
       window.history.replaceState({}, document.title, window.location.pathname);
-      setView("home");
+      setView(type === "employee" ? "employee-dashboard" : "home");
       alert("Login successful!");
       return;
     }
@@ -1609,7 +3075,7 @@ export default function App() {
         window.history.replaceState(
           {},
           document.title,
-          window.location.pathname
+          window.location.pathname,
         );
         setView("home");
         if (response.user?.firstName && response.user?.lastName) {
@@ -1618,7 +3084,7 @@ export default function App() {
           setIsLoggedIn(true);
         }
         alert(
-          `Login successful! Welcome ${response.user?.firstName} ${response.user?.lastName}`
+          `Login successful! Welcome ${response.user?.firstName} ${response.user?.lastName}`,
         );
       } else {
         alert(response.message || "Invalid or expired login link");
@@ -1644,6 +3110,8 @@ export default function App() {
     window.localStorage.removeItem("authToken");
     window.localStorage.removeItem("userType");
     window.localStorage.removeItem("userName");
+    window.localStorage.removeItem("userId");
+    window.localStorage.removeItem("userEmail");
     setIsLoggedIn(false);
     setDisplayName(null);
     setView("home");
@@ -1661,6 +3129,15 @@ export default function App() {
           onOpenEmployeeDashboard={() => setView("employee-dashboard")}
           onOpenPolicyChange={() => setView("policy-change")}
           onOpenRevenueLeakage={() => setView("foreclosure")}
+          onOpenAgenticBank={() => setView("agentic-bank")}
+          onOpenAgenticShield={() => setView("agentic-shield")}
+          onOpenTermsConditionsFlagging={() =>
+            setView("terms-conditions-flagging")
+          }
+          onOpenShadow={() => setView("shadow")}
+          onOpenQR={() => setView("qr")}
+          onOpenKYC={() => setView("kyc")}
+          onOpenDigiWallet={() => setView("digiwallet")}
         />
       )}
       {view === "signup" && (
@@ -1682,14 +3159,22 @@ export default function App() {
         <VerifyEmailPage onBack={() => setView("login")} />
       )}
       {view === "employee-dashboard" && (
-        <PolicyGuardianDashboard
-          onLogout={() => {
-            handleLogout();
-          }}
+        <SimpleEmployeeDashboard
+          onLogout={handleLogout}
           onBackHome={() => setView("home")}
           onOpenPolicyChange={() => setView("policy-change")}
+          onOpenRevenueLeakage={() => setView("foreclosure")}
+          onOpenAgenticBank={() => setView("agentic-bank")}
         />
       )}
+      {view === "agentic-bank" && (
+        <AgenticBankView
+          onBackHome={() => setView("home")}
+          onBackToDashboard={() => setView("employee-dashboard")}
+          onLogout={handleLogout}
+        />
+      )}
+      {/* Policy Change (policy change/) – employee-only */}
       {view === "policy-change" && (
         <PolicyChangeView
           onBackHome={() => setView("home")}
@@ -1698,6 +3183,48 @@ export default function App() {
       )}
       {view === "foreclosure" && (
         <RevenueLeakageView
+          onBackHome={() => setView("home")}
+          onLogout={handleLogout}
+        />
+      )}
+      {view === "terms-conditions-flagging" && (
+        <TermsConditionsFlaggingView
+          onBackHome={() => setView("home")}
+          onLogout={handleLogout}
+          displayName={displayName}
+        />
+      )}
+      {view === "agentic-shield" && (
+        <AgenticShieldView
+          onBackHome={() => setView("home")}
+          onLogout={handleLogout}
+          displayName={displayName}
+        />
+      )}
+      {view === "shadow" && (
+        <ShadowView
+          onBackHome={() => setView("home")}
+          onLogout={handleLogout}
+          displayName={displayName}
+        />
+      )}
+      {view === "qr" && (
+        <QRShieldView
+          onBackHome={() => setView("home")}
+          onLogout={handleLogout}
+        />
+      )}
+      {view === "kyc" && (
+        <KYCVerificationView
+          onBackHome={() => setView("home")}
+          onLogout={handleLogout}
+          displayName={displayName}
+          userId={getUserId() ?? ""}
+          userEmail={getUserEmail() ?? ""}
+        />
+      )}
+      {view === "digiwallet" && (
+        <DigiWalletView
           onBackHome={() => setView("home")}
           onLogout={handleLogout}
         />

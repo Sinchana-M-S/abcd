@@ -49,20 +49,28 @@ VITE_API_URL=http://localhost:5000/api
 
 ### 4. Start the Application
 
-**Terminal 1 - Start Backend:**
+**Option A – Single server (root = landing + login)**  
+The backend serves the built frontend at `/`. Run from project root:
+
 ```bash
-npm run dev:server
+cd "apexbank-landing-page (1)"
+npm install
+cd frontend && npm run build && cd ..
+node backend/index.js
 ```
 
-**Terminal 2 - Start Frontend:**
-```bash
-npm run dev
-```
+Then open **http://localhost:5000** — the root page is the ApexBank landing with Login and Open Account. Auth uses same-origin `/api`.
+
+**Option B – Dev (frontend + backend separate)**  
+- Terminal 1: `node backend/index.js` (or `npm run dev` from backend)
+- Terminal 2: `cd frontend && npm run dev`
+- Set `.env`: `VITE_API_URL=http://localhost:5000/api`, `FRONTEND_URL=http://localhost:3000`
+- Frontend: http://localhost:3000 | API: http://localhost:5000/api
 
 ### 5. Access the Application
 
-- Frontend: http://localhost:3000
-- Backend API: http://localhost:5000/api
+- **Production (single server):** http://localhost:5000 — root is landing + login
+- **Dev:** Frontend http://localhost:3000, Backend API http://localhost:5000/api
 
 ## Testing the Login System
 
