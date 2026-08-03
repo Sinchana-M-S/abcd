@@ -602,7 +602,7 @@ const QRCameraScanner: React.FC<{ onScanSuccess: (text: string) => void; onError
 
 // --- Dashboard Page ---
 
-const QR_API_URL = 'http://localhost:8000/scan-qr';
+const QR_API_URL = 'http://localhost:8002/scan-qr';
 
 interface ScanResult {
   qr_safe: boolean;

@@ -54,9 +54,9 @@ class PolicyGeneratorAgent:
         
         if self.use_llm:
             self.model = genai.GenerativeModel('gemini-1.5-flash')
-            print("✓ PolicyGeneratorAgent initialized with Gemini LLM")
+            print("[SUCCESS] PolicyGeneratorAgent initialized with Gemini LLM")
         else:
-            print("⚠ PolicyGeneratorAgent using template-based generation")
+            print("[WARNING] PolicyGeneratorAgent using template-based generation")
     
     def run(self, target_count: int = MIN_POLICY_COUNT) -> Dict[str, Any]:
         """
@@ -180,7 +180,7 @@ class PolicyGeneratorAgent:
             
             final_count = get_policy_count()
             
-            print(f"\n✓ Policy generation complete!")
+            print(f"\n[SUCCESS] Policy generation complete!")
             print(f"  Total policies: {final_count}")
             print(f"  Domain distribution: {domain_counts}")
             
@@ -193,10 +193,11 @@ class PolicyGeneratorAgent:
             
         except Exception as e:
             session.rollback()
-            print(f"✗ Policy generation failed: {e}")
+            error_msg = str(e).encode('ascii', 'ignore').decode('ascii')
+            print(f"[ERROR] Policy generation failed: {error_msg}")
             return {
                 "status": "FAILED",
-                "error": str(e),
+                "error": error_msg,
                 "record_count": get_policy_count(),
                 "domains_covered": []
             }
@@ -271,7 +272,8 @@ class PolicyGeneratorAgent:
             
             return response.text
         except Exception as e:
-            print(f"  LLM generation failed, using template: {e}")
+            error_msg = str(e).encode('ascii', 'ignore').decode('ascii')
+            print(f"  LLM generation failed, using template: {error_msg}")
             return self._generate_template_policy(domain, theme, regulations, risk_level, owner_team)
     
     def _generate_template_policy(

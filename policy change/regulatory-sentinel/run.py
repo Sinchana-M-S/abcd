@@ -35,11 +35,12 @@ def main():
     print(f"   Database ready. Policies: {policy_count}")
     
     # Check if we need to generate policies
-    if policy_count < 1000:
+    from config import MIN_POLICY_COUNT
+    if policy_count < MIN_POLICY_COUNT:
         print("\n2. Generating policies (this may take a moment)...")
         from src.agents.policy_generator import PolicyGeneratorAgent
         generator = PolicyGeneratorAgent()
-        result = generator.run(target_count=1000)
+        result = generator.run(target_count=MIN_POLICY_COUNT)
         print(f"   Generated {result['record_count']} policies")
     else:
         print(f"\n2. Policy database ready ({policy_count} policies)")

@@ -4,6 +4,7 @@ import flask
 from flask import Flask
 from flask_cors import CORS
 from flask import request, jsonify, redirect, url_for
+from dotenv import load_dotenv
 from flask import Blueprint
 from flask import render_template
 
@@ -20,6 +21,7 @@ TEMPLATE_DIR = os.path.join(BASE_DIR, 'frontend')
 STATIC_DIR = os.path.join(BASE_DIR, 'frontend')
 
 #access home page from frontend
+load_dotenv(os.path.join(BASE_DIR, '.env'))
 app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR, static_url_path='')
 CORS(app)
 
@@ -100,5 +102,6 @@ def org_dashboard():
     return render_template('org_dashboard.html')
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    port = int(os.environ.get('PORT', 5003))
+    app.run(debug=True, port=port)
 

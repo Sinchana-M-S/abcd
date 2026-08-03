@@ -36,10 +36,10 @@ from src.api.schemas import (
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler"""
-    print("🚀 Starting Regulatory Sentinel API...")
+    print("[START] Starting Regulatory Sentinel API...")
     init_db()
     yield
-    print("👋 Shutting down...")
+    print("[EXIT] Shutting down...")
 
 
 app = FastAPI(

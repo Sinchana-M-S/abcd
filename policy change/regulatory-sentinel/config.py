@@ -24,7 +24,7 @@ EMBEDDING_MODEL = "models/embedding-001"
 LLM_MODEL = "gemini-1.5-flash"
 
 # Policy Generation
-MIN_POLICY_COUNT = 1000
+MIN_POLICY_COUNT = 500
 POLICY_DOMAINS = [
     "AI",
     "AML",

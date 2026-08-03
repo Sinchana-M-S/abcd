@@ -301,8 +301,14 @@ def get_customer_detail(customer_id):
         # ========================================
         
         prob = prediction.get('foreclosure_probability', 0.5) if prediction else 0.5
+        if prob is None: prob = 0.5
+        
         ttf = prediction.get('time_to_foreclosure_days', 60) if prediction else 60
+        if ttf is None: ttf = 60
+        
         rar = prediction.get('revenue_at_risk', 0) if prediction else 0
+        if rar is None: rar = 0
+
         
         # Calculate Revenue at Risk if not in prediction
         if not rar and loan:
@@ -501,8 +507,7 @@ def predict_foreclosure(loan_id):
         
         prediction = make_prediction(loan_id)
         
-        log_audit(g.employee_id, 'PREDICT', 'loan', loan_id, 
-                  f"Probability: {prediction['foreclosure_probability']:.2%}")
+        log_audit(g.employee_id, 'PREDICT', 'loan', loan_id,                  f"Probability: {prediction['foreclosure_probability']:.2%}")
         
         return jsonify(prediction)
     except ImportError:

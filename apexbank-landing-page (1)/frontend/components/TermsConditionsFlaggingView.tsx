@@ -1,3 +1,7 @@
+/**
+ * Terms & Conditions Flagging – scans T&Cs and flags risky clauses.
+ * Does not require the ApexBank backend (port 5000). Uses Agentic Shield (VITE_AGENTIC_SHIELD_URL, default port 8001) for scan/analyze when running.
+ */
 import React, { useState, useEffect } from "react";
 import {
   Shield,

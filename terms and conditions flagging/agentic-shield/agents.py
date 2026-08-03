@@ -102,7 +102,12 @@ _client: Groq | None = None
 def configure_groq(api_key: str) -> None:
     """Initialize the Groq client with the provided key."""
     global _client
-    _client = Groq(api_key=api_key)
+    if not api_key or not api_key.strip():
+        return
+    try:
+        _client = Groq(api_key=api_key)
+    except Exception:
+        _client = None
 
 
 def run_analyzer_agent(document: str, model_name: str = "llama-3.1-8b-instant") -> list[dict]:

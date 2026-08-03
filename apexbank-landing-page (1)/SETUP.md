@@ -129,6 +129,10 @@ db.employees.find()
 - Run `npm install` again
 - Delete `node_modules` and `package-lock.json`, then `npm install`
 
+## Terms & Conditions Flagging
+
+The **T&C Flagging** feature does **not** require the ApexBank backend (port 5000). You only need to run the frontend (e.g. `cd frontend && npm run dev`). Scan/analyze uses the Agentic Shield service (`VITE_AGENTIC_SHIELD_URL`, default http://localhost:8001) if you want live analysis; otherwise the T&C UI still loads from the nav.
+
 ## Policy Change Feature (Regulatory Sentinel)
 
 The **Policy Change** feature integrates the Regulatory Sentinel compliance dashboard. It is available in the navbar when logged in as an employee.

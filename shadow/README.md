@@ -41,29 +41,32 @@ Shadow-Labor Ledger converts unpaid caregiving work into a **Validated Contribut
 ### Installation
 
 ```bash
-# Clone the repository
-git clone <repository-url>
+# From project root (e.g. Phase 1)
 cd shadow
 
-# Install all dependencies
-npm run install:all
+# Install root (server) dependencies
+npm install
 
-# Configure environment
+# Install client dependencies
+cd client && npm install && cd ..
+
+# Configure environment (create .env from example)
 cp .env.example .env
-# Edit .env with your MongoDB URI and secrets
+# Edit .env: set MONGODB_URI (and optionally GEMINI_API_KEY).
+# PORT=5001 is set so the client proxy and ApexBank (5000) don't conflict.
 
-# Seed demo data
-cd server/seeds
-node seedData.js
-cd ../..
+# Seed demo data (requires MongoDB running)
+npm run seed
 
-# Start development
-npm run dev
+# Start backend and frontend together
+npm run dev:all
 ```
 
 This starts:
-- Backend API: http://localhost:5000
-- Frontend: http://localhost:3000
+- **Backend API:** http://localhost:5001 (client proxies /api to this)
+- **Frontend:** http://localhost:5173
+
+Open **http://localhost:5173** in your browser to use Shadow Labour.
 
 ### Demo Accounts
 
